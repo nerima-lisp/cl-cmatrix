@@ -1,7 +1,7 @@
 
 #-sbcl
 (error "cl-cmatrix currently requires SBCL (it relies on cl-tty-kit, which is
-itself SBCL-only). See docs/src/reference/compatibility.md for details.")
+itself SBCL-only). See docs/src/reference/compatibility.org for details.")
 
 (defpackage #:cl-cmatrix
   (:use #:cl)

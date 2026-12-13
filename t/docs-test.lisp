@@ -7,10 +7,10 @@
   (asdf:system-relative-pathname "cl-cmatrix" "docs/src/"))
 
 (defun %docs-pathnames ()
-  "Every .md file under %DOCS-DIRECTORY, at any depth, in a stable order."
+  "Every .org file under %DOCS-DIRECTORY, at any depth, in a stable order."
   (sort (directory (merge-pathnames
                     (make-pathname :directory '(:relative :wild-inferiors)
-                                   :name :wild :type "md")
+                                   :name :wild :type "org")
                     (%docs-directory)))
         #'string< :key #'namestring))
 
@@ -55,35 +55,80 @@
          (<= end (length string))
          (string-equal string prefix :start1 index :end1 end))))
 
+(defun %docs-span-delimiter-p (character)
+  "True for a character that delimits an Org code span."
+  (find character "=~"))
+
+(defun %docs-span-opens-p (line index)
+  "True when the delimiter at INDEX opens an Org code span in LINE.
+
+Org opens one only where the delimiter is preceded by whitespace or one of
+#\\(, #\\-, #\\', #\\\" and #\\{, and is followed by a non-space that is not the
+delimiter again."
+  (let ((preceding (if (zerop index) #\Space (char line (1- index))))
+        (following (if (< (1+ index) (length line)) (char line (1+ index)) #\Space)))
+    (and (member preceding '(#\Space #\Tab #\( #\- #\' #\" #\{))
+         (not (member following '(#\Space #\Tab)))
+         (not (char= following (char line index))))))
+
+(defun %docs-span-closes-p (line index)
+  "True when the delimiter at INDEX closes an Org code span in LINE.
+
+Org closes one only where the delimiter follows a non-space and is followed by
+whitespace, the end of the line, or one of #\\-, #\\., #\\,, #\\:, #\\!, #\\?,
+#\\;, #\\', #\\), #\\}, #\\], #\\[ and #\\\\."
+  (let ((preceding (char line (1- index)))
+        (following (if (< (1+ index) (length line)) (char line (1+ index)) #\Space)))
+    (and (not (member preceding '(#\Space #\Tab)))
+         (or (= (1+ index) (length line))
+             (member following
+                     '(#\Space #\Tab #\- #\. #\, #\: #\! #\? #\; #\' #\) #\} #\] #\[ #\\))))))
+
+(defun %docs-span-close (line open)
+  "The index of the delimiter closing the code span LINE opens at OPEN, or NIL.
+
+A delimiter of the same kind inside the span does not close it unless Org's
+follow-character rule holds there, which is what keeps =--charset=binary= in
+one piece."
+  (let ((delimiter (char line open))
+        (start (1+ open)))
+    (loop for candidate = (position delimiter line :start start)
+          while candidate
+          do (if (%docs-span-closes-p line candidate)
+                 (return candidate)
+                 (setf start (1+ candidate))))))
+
 (defun %docs-code-spans (line)
-  "Every `...` span's contents in LINE, in order."
+  "Every =code= or ~code~ span's contents in LINE, in order."
   (let ((spans '())
         (start 0))
-    (loop for open = (position #\` line :start start)
+    (loop for open = (position-if #'%docs-span-delimiter-p line :start start)
           while open
-          do (let ((close (position #\` line :start (1+ open))))
-               (unless close (return))
-               (push (subseq line (1+ open) close) spans)
-               (setf start (1+ close))))
+          do (let ((close (and (%docs-span-opens-p line open)
+                               (%docs-span-close line open))))
+               (if close
+                   (progn (push (subseq line (1+ open) close) spans)
+                          (setf start (1+ close)))
+                   (setf start (1+ open)))))
     (nreverse spans)))
 
 (defun %docs-sole-span (string)
-  "STRING's contents when STRING is exactly one code span and nothing else."
+  "STRING's contents when STRING is exactly one Org code span and nothing else."
   (let ((length (length string)))
-    (when (and (>= length 3)
-               (char= (char string 0) #\`)
-               (char= (char string (1- length)) #\`)
-               (= 2 (count #\` string)))
-      (subseq string 1 (1- length)))))
+    (when (>= length 3)
+      (when (and (%docs-span-delimiter-p (char string 0))
+                 (= (1- length) (%docs-span-close string 0)))
+        (subseq string 1 (1- length))))))
 
 
 (defun %docs-symbol-character-p (character)
   "True for a character that can appear in a Lisp symbol name as these
-documents spell them. Excludes #\\: so a qualifier ends the name, and excludes
+documents spell them. Excludes #\\: so a qualifier ends the name, excludes
 #\\. and #\\/ so a filename or a URL following a qualifier cannot be absorbed
-into one."
+into one, and excludes #\\= and #\\~ so an Org code span's closing delimiter
+does not become part of the name."
   (or (alphanumericp character)
-      (find character "-+*<>=&%")))
+      (find character "-+*<>&%")))
 
 (defun %docs-name-at (text index)
   "The run of symbol characters in TEXT starting at INDEX."
@@ -115,22 +160,35 @@ skipped because they name internal symbols."
 
 
 (defun %docs-heading-name (line)
-  "Return LINE's code span when it is an ATX heading containing one span."
-  (let ((trimmed (%docs-trim line)))
-    (when (and (plusp (length trimmed)) (char= (char trimmed 0) #\#))
-      (%docs-sole-span (%docs-trim (string-left-trim "#" trimmed))))))
+  "Return LINE's code span when it is an Org heading containing one span.
+
+Org writes a heading as one or more #\\* characters, a space, and the title;
+a paragraph that merely begins with an emphasis span has no space there and is
+not a heading."
+  (let* ((trimmed (%docs-trim line))
+         (body (string-left-trim "*" trimmed)))
+    (when (and (< (length body) (length trimmed))
+               (plusp (length body))
+               (char= (char body 0) #\Space))
+      (%docs-sole-span (%docs-trim body)))))
 
 (defun %docs-anchor-link-names (line)
-  "Return names in LINE's same-page code-span links."
+  "Return names in LINE's same-page code-span links.
+
+A link to a heading on the same page is written [[*HEADING][TEXT]], so the code
+span being claimed is the link text."
   (let ((names '())
         (start 0))
-    (loop for open = (search "[`" line :start2 start)
+    (loop for open = (search "[[*" line :start2 start)
           while open
-          do (let ((close (position #\` line :start (+ open 2))))
-               (unless close (return))
-               (when (%docs-prefix-at-p line (1+ close) "](#")
-                 (push (subseq line (+ open 2) close) names))
-               (setf start (1+ close))))
+          do (let ((text-start (search "][" line :start2 (+ open 3)))
+                   (text-end (search "]]" line :start2 (+ open 3))))
+               (if (and text-start text-end (< text-start text-end))
+                   (let ((name (%docs-sole-span
+                                (%docs-trim (subseq line (+ text-start 2) text-end)))))
+                     (when name (push name names))
+                     (setf start (1+ text-end)))
+                   (setf start (1+ open)))))
     (nreverse names)))
 
 (defun %docs-api-name-shape-p (name)
@@ -170,7 +228,7 @@ unchanged."
   "COMMAND's option tokens when COMMAND is a `cl-cmatrix ...' invocation.
 
 Anything from a #\\# onward is dropped first: the shell blocks in
-getting-started.md carry a trailing prose comment on every line, and prose is
+getting-started.org carry a trailing prose comment on every line, and prose is
 exactly where a flag gets mentioned without being claimed to work."
   (let ((trimmed (%docs-trim command)))
     (when (and (%docs-prefix-at-p trimmed 0 "cl-cmatrix")
@@ -182,12 +240,12 @@ exactly where a flag gets mentioned without being claimed to work."
 
 (defun %docs-table-cell-tokens (cell)
   "CELL's option tokens when CELL is nothing but a comma-separated list of
-single-option code spans, as compatibility.md's spelling tables are.
+single-option code spans, as compatibility.org's spelling tables are.
 
 Requiring the WHOLE cell to be such a list is what separates a claim from a
-mention: `\\`-c\\`, \\`--classic\\`, \\`--japanese\\`` is a list of spellings this
-program accepts, while `\\`-c\\` classic Japanese glyphs` -- the upstream column
-of the same table -- carries prose and is excluded."
+mention: =-c=, =--classic=, =--japanese= is a list of spellings this program
+accepts, while =-c= classic Japanese glyphs -- the upstream column of the same
+table -- carries prose and is excluded."
   (let ((tokens '()))
     (dolist (part (%docs-split #\, cell) (nreverse tokens))
       (let ((span (%docs-sole-span (%docs-trim part))))
@@ -230,8 +288,10 @@ anchor link, filtered to symbol-shaped names."
            (fencedp nil))
        (dolist (line (%docs-lines text) (nreverse tokens))
          (let ((trimmed (%docs-trim line)))
-           (cond ((%docs-prefix-at-p trimmed 0 "```")
-                  (setf fencedp (not fencedp)))
+           (cond ((%docs-prefix-at-p trimmed 0 "#+begin_src")
+                  (setf fencedp t))
+                 ((%docs-prefix-at-p trimmed 0 "#+end_src")
+                  (setf fencedp nil))
                  (fencedp
                   (dolist (token (%docs-invocation-tokens line))
                     (push token tokens)))
@@ -259,8 +319,8 @@ by inheritance, is not a public name."
 
 MAKE-CMATRIX-OPTIONS is this project's own declarative option set;
 BUILT-IN-OPTION-SPECS adds the -h/--help and -V/--version flags CL-CLI
-synthesises from MAKE-APP's :AUTO-HELP and :VERSION, which getting-started.md
-and api.md both document and which are not in the project's own list."
+synthesises from MAKE-APP's :AUTO-HELP and :VERSION, which getting-started.org
+and api.org both document and which are not in the project's own list."
   (let ((specs (append (cl-cmatrix/cli::make-cmatrix-options)
                        (cl-cli:built-in-option-specs (make-cmatrix-app)))))
     (loop for spec in specs
@@ -289,11 +349,11 @@ which document and which name rather than only how many."
 
 
 (describe "docs/src: the corpus these checks read"
-  (it "finds markdown files under docs/src"
-    (expect (plusp (length (%docs-corpus))) :to-be-truthy))
+  (it "finds every Org page under docs/src"
+    (expect (>= (length (%docs-corpus)) 7) :to-be-truthy))
 
   (it "reaches nested pages, not only the top level"
-    (expect (find "reference/api.md" (%docs-corpus) :key #'first :test #'string=)
+    (expect (find "reference/api.org" (%docs-corpus) :key #'first :test #'string=)
             :to-be-truthy))
 
   (it "reads every file as non-empty text"
@@ -333,20 +393,36 @@ which document and which name rather than only how many."
               :to-be-falsy)))
 
   (it "still ignores an attached spelling merely mentioned in prose"
-    (let ((line "Both `--charset=binary` and `--charset binary` select binary."))
+    (let ((line "Both =--charset=binary= and =--charset binary= select binary."))
       (expect (loop for span in (%docs-code-spans line)
                     append (%docs-invocation-tokens span))
               :to-equal '())))
 
   (it "takes an attached spelling from a spelling table but not from prose"
     (with-soft-assertions
-      (expect (%docs-table-cell-tokens " `--charset=binary` ")
+      (expect (%docs-table-cell-tokens " =--charset=binary= ")
               :to-equal '("--charset=binary"))
-      (expect (%docs-table-cell-tokens " `--charset=binary` selects binary ")
+      (expect (%docs-table-cell-tokens " =--charset=binary= selects binary ")
               :to-equal '())))
 
   (it "does not treat -g=binary as a spelling of -g"
     (expect (%docs-option-token-p "-g=binary") :to-be-falsy)))
+
+(describe "docs/src: the Org markup, driven directly"
+  (it "reads a code span only where Org would close it"
+    (with-soft-assertions
+      (expect (%docs-code-spans "an =option= and a ~verbatim=with=equals~")
+              :to-equal '("option" "verbatim=with=equals"))
+      (expect (%docs-code-spans "rows 1..=2= is not a span") :to-equal '())))
+
+  (it "reads a heading's and a same-page link's code span"
+    (with-soft-assertions
+      (expect (%docs-heading-name "** =matrix-advance=") :to-equal "matrix-advance")
+      (expect (%docs-heading-name "*Pace.* The loop runs") :to-be-falsy)
+      (expect (%docs-anchor-link-names "see [[*=run-matrix=][=run-matrix=]] for")
+              :to-equal '("run-matrix"))
+      (expect (%docs-anchor-link-names "see [[*Stability promise][it]] for")
+              :to-equal '()))))
 
 (describe "docs/src: every symbol the docs present as public is exported"
   (it "every cl-cmatrix:NAME and cl-cmatrix/cli:NAME reference names an external symbol"
