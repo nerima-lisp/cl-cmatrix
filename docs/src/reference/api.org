@@ -207,12 +207,12 @@ True when =name= is a registered charset.
 
 Return the glyph =simple-vector= =name= names -- the supported way to obtain a built-in glyph set for [[*=make-matrix-state=][=make-matrix-state=]]'s =:glyphs=.
 
-| Name        | Glyphs                                             | Origin                                                                             |
-|-------------+----------------------------------------------------+------------------------------------------------------------------------------------|
-| =:ascii=    | U+0021 through U+007A, =!= through =z=             | Upstream's default draw, =rand() % 90 + 33=; excludes ={=, =|=, =}= and =~=.       |
-| =:classic=  | U+3000 through U+303E, CJK Symbols and Punctuation | What upstream's =-c= selects, reproduced by code point.                            |
-| =:katakana= | U+FF66 through U+FF9D, half-width katakana         | Ours, not upstream's. The closest a Unicode terminal font gets to the film's look. |
-| =:binary=   | =0= and =1=                                        | Ours; upstream has no equivalent.                                                  |
+| Name        | Glyphs                                             | Origin                                                                                    |
+|-------------+----------------------------------------------------+-------------------------------------------------------------------------------------------|
+| =:ascii=    | U+0021 through U+007A, =!= through =z=             | Upstream's default draw, =rand() % 90 + 33=; excludes ={=, =}=, =~= and the vertical bar. |
+| =:classic=  | U+3000 through U+303E, CJK Symbols and Punctuation | What upstream's =-c= selects, reproduced by code point.                                   |
+| =:katakana= | U+FF66 through U+FF9D, half-width katakana         | Ours, not upstream's. The closest a Unicode terminal font gets to the film's look.        |
+| =:binary=   | =0= and =1=                                        | Ours; upstream has no equivalent.                                                         |
 
 Signals [[*=unknown-charset=][=unknown-charset=]] when =name= is not registered.
 

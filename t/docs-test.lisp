@@ -76,13 +76,13 @@ delimiter again."
 
 Org closes one only where the delimiter follows a non-space and is followed by
 whitespace, the end of the line, or one of #\\-, #\\., #\\,, #\\:, #\\!, #\\?,
-#\\;, #\\', #\\), #\\}, #\\], #\\[ and #\\\\."
+#\\;, #\\', #\\\", #\\), #\\}, #\\[ and #\\\\."
   (let ((preceding (char line (1- index)))
         (following (if (< (1+ index) (length line)) (char line (1+ index)) #\Space)))
     (and (not (member preceding '(#\Space #\Tab)))
          (or (= (1+ index) (length line))
              (member following
-                     '(#\Space #\Tab #\- #\. #\, #\: #\! #\? #\; #\' #\) #\} #\] #\[ #\\))))))
+                     '(#\Space #\Tab #\- #\. #\, #\: #\! #\? #\; #\' #\" #\) #\} #\[ #\\))))))
 
 (defun %docs-span-close (line open)
   "The index of the delimiter closing the code span LINE opens at OPEN, or NIL.
@@ -113,12 +113,16 @@ one piece."
     (nreverse spans)))
 
 (defun %docs-sole-span (string)
-  "STRING's contents when STRING is exactly one Org code span and nothing else."
+  "STRING's contents when STRING is exactly one Org code span and nothing else.
+
+A string that opens with a delimiter and never closes it has no span; the
+search returns NIL and the comparison below must not assume a position."
   (let ((length (length string)))
     (when (>= length 3)
-      (when (and (%docs-span-delimiter-p (char string 0))
-                 (= (1- length) (%docs-span-close string 0)))
-        (subseq string 1 (1- length))))))
+      (let ((close (and (%docs-span-delimiter-p (char string 0))
+                        (%docs-span-close string 0))))
+        (when (and close (= close (1- length)))
+          (subseq string 1 (1- length)))))))
 
 
 (defun %docs-symbol-character-p (character)
@@ -422,7 +426,22 @@ which document and which name rather than only how many."
       (expect (%docs-anchor-link-names "see [[*=run-matrix=][=run-matrix=]] for")
               :to-equal '("run-matrix"))
       (expect (%docs-anchor-link-names "see [[*Stability promise][it]] for")
-              :to-equal '()))))
+              :to-equal '())))
+
+  (it "closes a code span only on the characters the renderer accepts"
+    (with-soft-assertions
+      (expect (%docs-code-spans "x =a=\" y") :to-equal '("a"))
+      (expect (%docs-code-spans "x =a=] y") :to-equal '())
+      (expect (%docs-code-spans "=b=[") :to-equal '("b"))
+      (expect (%docs-code-spans "=b=)") :to-equal '("b"))
+      (expect (%docs-code-spans "=\"a\"= x") :to-equal '("\"a\""))))
+
+  (it "reads a string whose delimiter never closes as no span"
+    (with-soft-assertions
+      (expect (%docs-sole-span "~/.cache") :to-be-falsy)
+      (expect (%docs-sole-span " ~/.cache ") :to-be-falsy)
+      (expect (%docs-heading-name "* ~/.config path") :to-be-falsy)
+      (expect (%docs-table-cell-tokens " ~/.cache ") :to-equal '()))))
 
 (describe "docs/src: every symbol the docs present as public is exported"
   (it "every cl-cmatrix:NAME and cl-cmatrix/cli:NAME reference names an external symbol"
