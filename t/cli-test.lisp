@@ -240,6 +240,7 @@ thread ends up doing the work."
         (seen-term :never-called))
     (let ((code (cl-cmatrix/cli::%cmatrix-handler
                  (parse-argv (make-cmatrix-app) (cons "cl-cmatrix" tokens))
+                 :interactive-p-fn (constantly t)
                  :run-matrix-fn (lambda (&rest args)
                                   (setf seen-args args
                                         seen-term (sb-ext:posix-getenv "TERM"))
@@ -253,6 +254,19 @@ thread ends up doing the work."
       (expect (handler-case
                   (cl-cmatrix/cli::%cmatrix-run-with-terminal
                    (list :stream stream)
+                   :run-matrix-fn (lambda (&rest args)
+                                    (declare (ignore args))
+                                    (setf called t)))
+                (error () :rejected))
+              :to-equal :rejected)
+      (expect (not called) :to-be-truthy)))
+
+  (it "rejects a handler call whose standard output is not a terminal before calling RUN-MATRIX"
+    (let ((called nil))
+      (expect (handler-case
+                  (cl-cmatrix/cli::%cmatrix-handler
+                   (parse-argv (make-cmatrix-app) (list "cl-cmatrix"))
+                   :interactive-p-fn (constantly nil)
                    :run-matrix-fn (lambda (&rest args)
                                     (declare (ignore args))
                                     (setf called t)))

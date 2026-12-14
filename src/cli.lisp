@@ -57,13 +57,15 @@ set, while --lambda remains an independent render mode."
           :workers (option-value invocation :workers)
           :random-state (%cmatrix-random-state (option-value invocation :seed)))))
 
-(defun %cmatrix-run-with-terminal (args &key (run-matrix-fn #'run-matrix))
+(defun %cmatrix-run-with-terminal (args &key (run-matrix-fn #'run-matrix)
+                                          (interactive-p-fn #'interactive-stream-p))
   "Apply RUN-MATRIX ARGS, optionally using a named terminal stream.
 
 The TTY stream remains open for the complete RUN-MATRIX call, so raw-mode
 restoration and the realtime poller both address the same descriptor.
 
-RUN-MATRIX-FN is injectable for tests. Non-terminal paths are rejected before
+RUN-MATRIX-FN and INTERACTIVE-P-FN, the terminal test applied to the output
+stream, are injectable for tests. Non-terminal paths are rejected before
 RUN-MATRIX writes to them. The stream is closed explicitly so non-local exits
 do not use WITH-OPEN-FILE's aborting close for a bidirectional stream."
   (let ((tty (getf args :tty)))
@@ -77,7 +79,7 @@ do not use WITH-OPEN-FILE's aborting close for a bidirectional stream."
             (error "Cannot open tty ~A." tty))
           (unwind-protect
                (progn
-                 (unless (interactive-stream-p terminal)
+                 (unless (funcall interactive-p-fn terminal)
                    (error "Cannot use tty ~A: it is not a terminal." tty))
                  (let ((fd (stream-fd terminal)))
                    (unless fd
@@ -89,7 +91,7 @@ do not use WITH-OPEN-FILE's aborting close for a bidirectional stream."
                                  args))))
             (close terminal)))
         (let ((stream (getf args :stream *standard-output*)))
-          (unless (interactive-stream-p stream)
+          (unless (funcall interactive-p-fn stream)
             (error "Cannot run cl-cmatrix: standard output is not a terminal."))
           (apply run-matrix-fn args)))))
 
@@ -105,9 +107,11 @@ do not use WITH-OPEN-FILE's aborting close for a bidirectional stream."
       (sb-sys:enable-interrupt sb-unix:sighup :default)
       (cl-cmatrix::%clear-termination-request))))
 
-(defun %cmatrix-handler (invocation &key (run-matrix-fn #'run-matrix))
+(defun %cmatrix-handler (invocation &key (run-matrix-fn #'run-matrix)
+                                      (interactive-p-fn #'interactive-stream-p))
   "Run the animation described by INVOCATION and return the process exit code.
-RUN-MATRIX-FN defaults to #'RUN-MATRIX and is injectable for tests."
+RUN-MATRIX-FN defaults to #'RUN-MATRIX and INTERACTIVE-P-FN to
+#'INTERACTIVE-STREAM-P; both are injectable for tests."
   (let* ((args (%cmatrix-run-matrix-args invocation))
          (force-linux-term (getf args :force-linux-term)))
     (remf args :force-linux-term)
@@ -115,8 +119,12 @@ RUN-MATRIX-FN defaults to #'RUN-MATRIX and is injectable for tests."
      (lambda ()
        (if force-linux-term
            (with-environment-variables (("TERM" "linux"))
-             (%cmatrix-run-with-terminal args :run-matrix-fn run-matrix-fn))
-           (%cmatrix-run-with-terminal args :run-matrix-fn run-matrix-fn)))))
+             (%cmatrix-run-with-terminal args
+                                         :run-matrix-fn run-matrix-fn
+                                         :interactive-p-fn interactive-p-fn))
+           (%cmatrix-run-with-terminal args
+                                       :run-matrix-fn run-matrix-fn
+                                       :interactive-p-fn interactive-p-fn)))))
   0)
 
 (defun make-cmatrix-app ()
