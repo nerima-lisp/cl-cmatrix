@@ -431,11 +431,11 @@ so RUN-STATE-RENDER's frame holds the message and nothing else."
       (cl-cmatrix::matrix-draw-message screen 5 3 (string (code-char #x1b)))
       (expect (= (char-code (%screen-char screen 2 1)) #x1b) :to-be-truthy)))
 
-  (it "emits a benign message's own characters, and frames it with ESC and LF only"
+  (it "emits a benign message's own characters, and frames it with ESC, CR and LF only"
     (let ((baseline (%message-frame (%repeated-message (char-code #\.) 3))))
       (with-soft-assertions
         (expect (= (count #\. baseline) 3) :to-be-truthy)
-        (expect (equal (%control-codes-in baseline) (list #x0a #x1b)) :to-be-truthy))))
+        (expect (equal (%control-codes-in baseline) (list #x0a #x0d #x1b)) :to-be-truthy))))
 
   (it-each ((#x00) (#x1b) (#x1f) (#x7f) (#x80) (#x9f))
       "a message of U+~4,'0X leaves no control byte in the emitted frame"

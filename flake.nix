@@ -16,12 +16,12 @@
     };
 
     cl-weave = {
-      url = "github:nerima-lisp/cl-weave/v1.3.0";
+      url = "github:nerima-lisp/cl-weave/v1.7.0";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
     cl-tty-kit = {
-      url = "github:nerima-lisp/cl-tty-kit/v1.5.0";
+      url = "github:nerima-lisp/cl-tty-kit/v1.10.0";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
@@ -39,7 +39,7 @@
       flake = false;
     };
     cl-date-kit = {
-      url = "github:nerima-lisp/cl-date-kit/v1.0.0";
+      url = "github:nerima-lisp/cl-date-kit/v1.2.0";
       flake = false;
     };
     cl-concurrent-kit = {
@@ -48,7 +48,7 @@
     };
 
     cl-cli = {
-      url = "github:nerima-lisp/cl-cli/v1.3.0";
+      url = "github:nerima-lisp/cl-cli/v1.5.0";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
@@ -93,7 +93,7 @@
       clHostKit =
         ctx:
         ctx.cl.lispDerivation {
-          pname = "cl-host-kit-cmatrix";
+          pname = "cl-host-kit";
           lispSystem = "cl-host-kit";
           version = ctx.cl.fromAsdSystem "${cl-host-kit}/cl-host-kit.asd";
           src = cl-host-kit;
